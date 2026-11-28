@@ -54,7 +54,7 @@ internal class RushDisplay {
                 member.id in fighters -> "对战中" to ChatFormatting.GOLD
                 else -> "在线" to ChatFormatting.GREEN
             }
-            Component.literal(member.name).withStyle(member.team.color)
+            Component.literal(member.name).withColor(member.team.color)
                 .append(Component.literal("  $status").withStyle(color))
         }
     }

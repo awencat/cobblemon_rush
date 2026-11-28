@@ -25,6 +25,8 @@ internal data class RushHudPayload(
     override fun type(): CustomPacketPayload.Type<RushHudPayload> = TYPE
 
     companion object {
+        const val TEAM_A_COLOR = 0xFF7775
+        const val TEAM_B_COLOR = 0x78B4FF
         val TYPE = CustomPacketPayload.Type<RushHudPayload>(ResourceLocation.fromNamespaceAndPath("rush", "hud"))
         private val LINES = ComponentSerialization.STREAM_CODEC.apply(ByteBufCodecs.list())
         val CODEC: StreamCodec<RegistryFriendlyByteBuf, RushHudPayload> = StreamCodec.composite(

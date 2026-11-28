@@ -98,15 +98,13 @@ class RushClient : ClientModInitializer {
         lines.forEachIndexed { index, line ->
             draw(graphics, font, line, MARGIN + PADDING, MARGIN + PADDING + index * LINE, summaryWidth - 2 * PADDING)
         }
-        if (expanded) renderRoster(graphics, font, summaryWidth, summaryHeight)
+        if (expanded) renderRoster(graphics, font, MARGIN + summaryHeight + 4)
     }
 
-    private fun renderRoster(graphics: GuiGraphics, font: Font, summaryWidth: Int, summaryHeight: Int) {
-        val width = (graphics.guiWidth() - 2 * MARGIN).coerceAtMost(320)
-        val x = graphics.guiWidth() - MARGIN - width
-        val y = if (x >= 2 * MARGIN + summaryWidth) MARGIN else 2 * MARGIN + summaryHeight
-        val fixedHeight = 2 * PADDING + LINE * (3 + info.settings.size)
-        val availableRows = (graphics.guiHeight() - MARGIN - y - fixedHeight) / LINE
+    private fun renderRoster(graphics: GuiGraphics, font: Font, y: Int) {
+        val width = (graphics.guiWidth() - 2 * MARGIN).coerceAtMost(280)
+        val fixedHeight = 2 * PADDING + LINE * (2 + info.settings.size)
+        val availableRows = (graphics.guiHeight() - MARGIN - y - fixedHeight - LINE) / LINE
         if (width < 80 || availableRows < 1) return
 
         val rowCount = maxOf(info.teamA.size, info.teamB.size, 1)
@@ -114,14 +112,15 @@ class RushClient : ClientModInitializer {
         val pages = (rowCount - 1) / rows + 1
         page = page.coerceIn(0, pages - 1)
 
-        panel(graphics, x, y, width, fixedHeight + rows * LINE)
-        val left = x + PADDING
+        val footerHeight = if (pages > 1) LINE else 0
+        panel(graphics, MARGIN, y, width, fixedHeight + rows * LINE + footerHeight)
+        val left = MARGIN + PADDING
         val columnWidth = (width - 3 * PADDING) / 2
         val top = y + PADDING
         draw(graphics, font, Component.translatable("hud.rush.title").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
             left, top, width - 2 * PADDING)
-        drawTeam(graphics, font, "A", ChatFormatting.RED, info.teamA, left, top + LINE, columnWidth, rows)
-        drawTeam(graphics, font, "B", ChatFormatting.BLUE, info.teamB, left + columnWidth + PADDING, top + LINE, columnWidth, rows)
+        drawTeam(graphics, font, "A", RushHudPayload.TEAM_A_COLOR, info.teamA, left, top + LINE, columnWidth, rows)
+        drawTeam(graphics, font, "B", RushHudPayload.TEAM_B_COLOR, info.teamB, left + columnWidth + PADDING, top + LINE, columnWidth, rows)
 
         var lineY = top + (2 + rows) * LINE
         for (line in info.settings) {
@@ -135,9 +134,9 @@ class RushClient : ClientModInitializer {
         }
     }
 
-    private fun drawTeam(graphics: GuiGraphics, font: Font, team: String, color: ChatFormatting,
+    private fun drawTeam(graphics: GuiGraphics, font: Font, team: String, color: Int,
                          players: List<Component>, x: Int, y: Int, width: Int, rows: Int) {
-        val heading = Component.translatable("hud.rush.team", team, players.size).withStyle(color, ChatFormatting.BOLD)
+        val heading = Component.translatable("hud.rush.team", team, players.size).withStyle(ChatFormatting.BOLD).withColor(color)
         draw(graphics, font, heading, x, y, width)
         for (row in 0 until rows) {
             val line = players.getOrNull(page * rows + row) ?: continue

@@ -149,7 +149,7 @@ internal class RushHunt(
             val info = displaySnapshot(source.server, round)
             val lines = buildList {
                 for ((team, members) in listOf(RushLobby.Team.A to info.teamA, RushLobby.Team.B to info.teamB)) {
-                    add(Component.literal("${team.name} 队 · ${members.size} 人").withStyle(team.color))
+                    add(Component.literal("${team.name} 队 · ${members.size} 人").withColor(team.color))
                     addAll(members.ifEmpty { listOf(Component.literal("暂无队员").withStyle(ChatFormatting.GRAY)) })
                 }
             }
@@ -348,9 +348,9 @@ internal class RushHunt(
     }
 
     private fun teamValues(a: String, b: String): Component = Component.empty()
-        .append(Component.literal("A 队 $a").withStyle(RushLobby.Team.A.color))
+        .append(Component.literal("A 队 $a").withColor(RushLobby.Team.A.color))
         .append("  /  ")
-        .append(Component.literal("B 队 $b").withStyle(RushLobby.Team.B.color))
+        .append(Component.literal("B 队 $b").withColor(RushLobby.Team.B.color))
 
     private fun chatLines(lines: List<Component>): Component = Component.empty().apply {
         for ((index, line) in lines.withIndex()) {

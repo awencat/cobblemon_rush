@@ -11,7 +11,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents
 import net.fabricmc.fabric.api.event.player.UseBlockCallback
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
-import net.minecraft.ChatFormatting
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands.argument
 import net.minecraft.commands.Commands.literal
@@ -292,9 +291,9 @@ internal class RushLobby {
         return 0
     }
 
-    enum class Team(val color: ChatFormatting) {
-        A(ChatFormatting.RED),
-        B(ChatFormatting.BLUE)
+    enum class Team(val color: Int) {
+        A(RushHudPayload.TEAM_A_COLOR),
+        B(RushHudPayload.TEAM_B_COLOR)
     }
 
     data class Member(val id: UUID, val name: String, val team: Team, val online: Boolean)
