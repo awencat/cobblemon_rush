@@ -1,6 +1,6 @@
 # Pokémon Rush
 
-运行环境为 Minecraft 1.21.1、Java 21、Fabric Loader 0.20.1 和 Cobblemon 1.8.4。`RushMod.kt` 管理模组入口、清档和初始宝可梦选择，`RushLobby.kt` 管理大厅、分队和名牌，`RushHunt.kt` 管理开局、捕捉和转场，`RushArena.kt` 管理轮打、观战和结算，`RushSidebar.kt` 管理右侧计分板。大厅维度定义在 `src/main/resources/data/rush/dimension/lobby.json`。
+运行环境为 Minecraft 1.21.1、Java 21、Fabric Loader 0.20.1 和 Cobblemon 1.8.4。`RushMod.kt` 管理服务端入口、清档和初始宝可梦选择，`RushLobby.kt` 管理大厅和分队，`RushHunt.kt` 管理开局、捕捉和转场，`RushArena.kt` 管理轮打、观战和结算。`RushDisplay.kt` 和 `RushNetwork.kt` 把比赛数据发给 `rush/client/RushClient.kt` 渲染。大厅维度定义在 `src/main/resources/data/rush/dimension/lobby.json`。
 
 ## 构建与安装
 
@@ -13,7 +13,13 @@ $env:JAVA_HOME = 'D:\aaaeee\javas\java21'
 
 构建优先使用同项目 `服务端/mods` 中的 Cobblemon 1.8.4 Fabric JAR。独立检出 `rushmod` 时，Gradle 从 Modrinth 获取同版本依赖。
 
-将 `build/libs/rushmod-0.4.9.jar` 放进 Fabric 测试服的 `mods` 目录，替换已有的 Rush JAR 后启动服务器。客户端沿用已有的 Cobblemon 配置。
+`fixserever` 分支构建产物为 `build/libs/rushmod-0.4.10-fixserever.jar`。在 Fabric 服务端的 `mods` 目录用它替换旧版 Rush JAR 后重启。想看 HUD 的玩家把同一个 JAR 放进自己的 `mods` 目录，已有的 Cobblemon 依赖照常保留。只安装 Cobblemon 的玩家仍能参赛，可用 `/rush info` 和 `/rush teams` 查询信息。
+
+## 比赛 HUD
+
+左上角显示当前阶段、赛制、计时、轮数和比分。默认按 `K` 展开红蓝名单和时间预设，名单显示完整的玩家名、在线状态和本场选手。名单超出一页时用 `Page Up` 和 `Page Down` 翻页。这些按键可在 Minecraft 控制设置的「宝可梦 Rush」分类下修改，擂台对战和观战中也可查看。
+
+HUD 由客户端绘制，Rush 队伍颜色在名单和比分中显示。服务器插件可以继续管理侧栏、头顶和 Tab 名牌。
 
 ## 大厅和分队
 
@@ -27,10 +33,11 @@ $env:JAVA_HOME = 'D:\aaaeee\javas\java21'
 | `/rush join a <玩家>` 或 `/rush join b <玩家>` | 管理员或命令方块为指定的大厅玩家分队 |
 | `/rush team random-all` | 管理员随机分配大厅里的在线可参赛玩家，两队人数最多相差 1 人 |
 | `/rush leave` | 退出当前队伍 |
-| `/rush teams` | 查看 A、B 两队的在线人数与名单 |
+| `/rush info` | 查看当前阶段、赛制、计时、比分和时间设置 |
+| `/rush teams` | 查看 A、B 两队的名单、在线状态和本场选手 |
 | `/rush setpoint lobby` | 管理员在大厅站到安全位置后，把脚下方块的中心设为出生点 |
 
-出生点随世界保存。加入 A 队后头顶名牌显示红色，B 队显示蓝色，换队和退队立即更新。队伍归属在本次服务端运行期间保留，玩家重登会恢复队伍，重启服务器后重新分队。
+出生点随世界保存。名单中 A 队显示红色，B 队显示蓝色，换队和退队立即更新。队伍归属在本次服务端运行期间保留，玩家重登会恢复队伍，重启服务器后重新分队。
 
 在 Rush 大厅放两个需要红石的脉冲命令方块，把按钮直接装在各自的命令方块上。A 队命令方块填写 `rush join a`，B 队填写 `rush join b`。分队目标是实际按下按钮的玩家。旧版示例 `rush join a @p[distance=..3]` 和 `rush join b @p[distance=..3]` 也可使用，执行时同样按按钮的操作者分队。分队按钮需要 `enable-command-block=true`。
 
@@ -99,7 +106,7 @@ $env:JAVA_HOME = 'D:\aaaeee\javas\java21'
 
 对战中选手掉线时立即结束当场，掉线的一方判负，仍在场的一方得 1 分。双方均离场时双方不得分。结算后按预设场间时间继续轮打。
 
-大厅空闲时，右侧显示下一局的赛制、轮数和时间预设。开局后切换成当前局的数据，增加本局时长和红蓝两队积分。擂台开始前显示第 0 轮。末场结束后公布胜负或平局，清空参赛者的队伍和 PC，送在线选手回大厅，右侧切回下一局预设。掉线选手重连时补做清理。擂台阶段执行 `/rush abort` 也会清理参赛宝可梦。
+大厅空闲时，HUD 显示下一局的赛制和轮数，展开面板可以查看时间预设。开局后显示本局用时和红蓝两队积分。擂台开始前显示第 0 轮。末场结束后公布胜负或平局，保留最终比分 8 秒，清空参赛者的队伍和 PC，送在线选手回大厅。掉线选手重连时补做清理。擂台阶段执行 `/rush abort` 也会清理参赛宝可梦。
 
 ## 管理员命令
 

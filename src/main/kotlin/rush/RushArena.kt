@@ -189,7 +189,11 @@ internal class RushArena(private val clearPokemon: (ServerPlayer) -> Boolean) {
     fun standings(): Standings {
         val game = tournament ?: return Standings()
         val round = game.schedule.getOrElse(game.index) { game.schedule.last() }.round
-        return Standings(round, game.scoreA, game.scoreB)
+        val pair = game.bout?.pairing
+        val fighters = if (pair == null) emptySet() else setOf(pair.a, pair.b)
+        val nextMatchAt = game.readyAt.takeIf { pair == null && !game.aborted && game.index < game.schedule.size }
+        val result = if (game.aborted || game.index == game.schedule.size) game.outcome() else null
+        return Standings(round, game.scoreA, game.scoreB, fighters, nextMatchAt, result)
     }
 
     // 返回 true 时，先显示最终比分，再结算整局。
@@ -323,13 +327,7 @@ internal class RushArena(private val clearPokemon: (ServerPlayer) -> Boolean) {
 
     fun finish(server: MinecraftServer) {
         val game = tournament ?: return
-        val result = when {
-            game.aborted -> "管理员结束了擂台赛"
-            game.scoreA > game.scoreB -> "A 队获胜"
-            game.scoreB > game.scoreA -> "B 队获胜"
-            else -> "平局"
-        }
-        announce(server, game, "擂台赛结束。$result。最终比分 A 队 ${game.scoreA} 比 ${game.scoreB} B 队。")
+        announce(server, game, "擂台赛结束。${game.outcome()}。最终比分 A 队 ${game.scoreA} 比 ${game.scoreB} B 队。")
         for (id in game.roster.keys) {
             val player = server.playerList.getPlayer(id) ?: continue
             if (!tryCleanup(player)) {
@@ -399,7 +397,10 @@ internal class RushArena(private val clearPokemon: (ServerPlayer) -> Boolean) {
             if (tag.contains(key, Tag.TAG_INT.toInt())) tag.getInt(key).coerceAtLeast(minimum) else defaultSeconds
     }
 
-    internal data class Standings(val round: Int = 0, val scoreA: Int = 0, val scoreB: Int = 0)
+    internal data class Standings(
+        val round: Int = 0, val scoreA: Int = 0, val scoreB: Int = 0,
+        val fighters: Set<UUID> = emptySet(), val nextMatchAt: Long? = null, val result: String? = null
+    )
 
     private data class Pairing(val round: Int, val a: UUID, val b: UUID) {
         operator fun contains(player: UUID): Boolean = player == a || player == b
@@ -423,6 +424,13 @@ internal class RushArena(private val clearPokemon: (ServerPlayer) -> Boolean) {
         var readyAt = System.nanoTime() + nanos(settings.beforeSeconds)
         var bout: Bout? = null
         var aborted = false
+
+        fun outcome(): String = when {
+            aborted -> "管理员结束了擂台赛"
+            scoreA > scoreB -> "A 队获胜"
+            scoreB > scoreA -> "B 队获胜"
+            else -> "平局"
+        }
     }
 
     private companion object {

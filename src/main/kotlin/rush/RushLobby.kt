@@ -45,7 +45,7 @@ import java.util.function.Consumer
 internal class RushLobby {
     private val logger = LoggerFactory.getLogger("Pokemon Rush Lobby")
     private val teams = mutableMapOf<UUID, Team>()
-    private val previousNameTeams = mutableMapOf<String, String>()
+    private val teamNames = mutableMapOf<UUID, String>()
     private val pendingArrivals = mutableMapOf<UUID, Boolean>()
     private val teamButtonPresses = mutableMapOf<BlockPos, TeamButtonPress>()
 
@@ -65,15 +65,14 @@ internal class RushLobby {
             sendArrivalsToLobby(server, hunt)
         }
         ServerLifecycleEvents.SERVER_STARTED.register { server ->
-            clearNameTeams(server)
             if (server.getLevel(WORLD) == null) logger.error("Rush lobby dimension is missing: {}", LOBBY_ID)
             else logger.info("Rush lobby dimension loaded: {}", LOBBY_ID)
         }
-        ServerLifecycleEvents.SERVER_STOPPING.register(::clearNameTeams)
         ServerLifecycleEvents.SERVER_STOPPED.register {
             pendingArrivals.clear()
             teamButtonPresses.clear()
             teams.clear()
+            teamNames.clear()
         }
 
         ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ ->
@@ -122,10 +121,9 @@ internal class RushLobby {
             if (hunt.isEnrolled(player.uuid)) return@executes failure(context.source, "本局名单已锁定。")
             val oldTeam = teams.remove(player.uuid)
                 ?: return@executes failure(context.source, "你还没有加入队伍。")
-            updateNameTeam(context.source.server, player, null)
+            teamNames.remove(player.uuid)
             success(context.source, "已退出 ${oldTeam.name} 队。")
         })
-        rush.then(literal("teams").executes { context -> showTeams(context.source) })
         rush.then(literal("setpoint").requires { it.hasPermission(2) }
             .then(literal("lobby").executes { context ->
                 if (hunt.hasRound()) failure(context.source, "请先结束当前对局。")
@@ -137,6 +135,12 @@ internal class RushLobby {
         .filter { it.level().dimension() == WORLD }
         .mapNotNull { player -> teams[player.uuid]?.let { player.uuid to it } }.toMap()
 
+    fun members(server: MinecraftServer, roster: Map<UUID, Team>?): List<Member> = (roster ?: teams).mapNotNull { (id, team) ->
+        val player = server.playerList.getPlayer(id)
+        val name = player?.gameProfile?.name ?: teamNames[id] ?: return@mapNotNull null
+        Member(id, name, team, player != null)
+    }.sortedWith(compareBy<Member> { it.team }.thenByDescending { it.online }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+
     private fun sendArrivalsToLobby(server: MinecraftServer, hunt: RushHunt) {
         if (pendingArrivals.isEmpty()) return
         val arrivals = pendingArrivals.toMap()
@@ -144,7 +148,7 @@ internal class RushLobby {
         for ((id, respawn) in arrivals) {
             val player = server.playerList.getPlayer(id) ?: continue
             if (!player.isAlive) continue
-            updateNameTeam(server, player, teams[id])
+            if (id in teams) teamNames[id] = player.gameProfile.name
             if (hunt.handleArrival(server, player, respawn)) continue
             if (sendToLobby(server, player)) {
                 val team = teams[id]
@@ -248,7 +252,7 @@ internal class RushLobby {
     private fun joinTeam(source: CommandSourceStack, player: ServerPlayer, team: Team, hunt: RushHunt): Int {
         if (player.level().dimension() != WORLD) return failure(source, "请先用 /rush lobby 进入 Rush 大厅。")
         if (hunt.isEnrolled(player.uuid)) return failure(source, "本局名单已锁定。")
-        val previousTeam = assignTeam(source.server, player, team)
+        val previousTeam = assignTeam(player, team)
         val message = when (previousTeam) {
             null -> "已加入 ${team.name} 队。"
             team -> "你已经在 ${team.name} 队。"
@@ -266,56 +270,16 @@ internal class RushLobby {
         val offset = Team.entries.indices.random()
         for ((index, player) in players.withIndex()) {
             val team = Team.entries[(index + offset) % Team.entries.size]
-            assignTeam(source.server, player, team)
+            assignTeam(player, team)
             player.sendSystemMessage(Component.literal("随机分队完成。你在 ${team.name} 队。"))
         }
         val a = players.count { teams[it.uuid] == Team.A }
         return success(source, "随机分队完成。A 队 $a 人，B 队 ${players.size - a} 人。")
     }
 
-    private fun assignTeam(server: MinecraftServer, player: ServerPlayer, team: Team): Team? {
-        val previous = teams.put(player.uuid, team)
-        updateNameTeam(server, player, team)
-        return previous
-    }
-
-    private fun updateNameTeam(server: MinecraftServer, player: ServerPlayer, team: Team?) {
-        val scoreboard = server.scoreboard
-        val name = player.scoreboardName
-        val current = scoreboard.getPlayersTeam(name)
-        val isRushTeam = Team.entries.any { it.scoreboardTeam == current?.name }
-        if (team == null) {
-            val previous = previousNameTeams.remove(name)?.let(scoreboard::getPlayerTeam)
-            if (isRushTeam && current != null) scoreboard.removePlayerFromTeam(name, current)
-            if (isRushTeam && previous != null) scoreboard.addPlayerToTeam(name, previous)
-            return
-        }
-        if (current?.name == team.scoreboardTeam) return
-        if (current != null && !isRushTeam) previousNameTeams[name] = current.name
-        val nameTeam = scoreboard.getPlayerTeam(team.scoreboardTeam) ?: scoreboard.addPlayerTeam(team.scoreboardTeam).also {
-            it.displayName = Component.literal("${team.name} 队")
-            it.color = team.color
-        }
-        scoreboard.addPlayerToTeam(name, nameTeam)
-    }
-
-    private fun clearNameTeams(server: MinecraftServer) {
-        val scoreboard = server.scoreboard
-        for ((playerName, teamName) in previousNameTeams) {
-            if (Team.entries.any { it.scoreboardTeam == scoreboard.getPlayersTeam(playerName)?.name }) {
-                scoreboard.getPlayerTeam(teamName)?.let { scoreboard.addPlayerToTeam(playerName, it) }
-            }
-        }
-        previousNameTeams.clear()
-        Team.entries.mapNotNull { scoreboard.getPlayerTeam(it.scoreboardTeam) }.forEach(scoreboard::removePlayerTeam)
-    }
-
-    private fun showTeams(source: CommandSourceStack): Int {
-        val groups = Team.entries.map { team ->
-            val names = source.server.playerList.players.filter { teams[it.uuid] == team }.map { it.scoreboardName }
-            "${team.name} 队（${names.size} 人）${names.joinToString("、").ifEmpty { "暂无玩家" }}"
-        }
-        return success(source, groups.joinToString("\n"))
+    private fun assignTeam(player: ServerPlayer, team: Team): Team? {
+        teamNames[player.uuid] = player.gameProfile.name
+        return teams.put(player.uuid, team)
     }
 
     private fun success(source: CommandSourceStack, message: String): Int {
@@ -328,10 +292,12 @@ internal class RushLobby {
         return 0
     }
 
-    enum class Team(val color: ChatFormatting, val scoreboardTeam: String) {
-        A(ChatFormatting.RED, "rush_team_a"),
-        B(ChatFormatting.BLUE, "rush_team_b")
+    enum class Team(val color: ChatFormatting) {
+        A(ChatFormatting.RED),
+        B(ChatFormatting.BLUE)
     }
+
+    data class Member(val id: UUID, val name: String, val team: Team, val online: Boolean)
 
     private data class LobbySpawn(val position: BlockPos = DEFAULT_SPAWN, val yaw: Float = 0f, val pitch: Float = 0f)
     private data class TeamButtonPress(val block: CommandBlockEntity, val button: BlockPos, val team: Team, val player: UUID)

@@ -1,0 +1,11 @@
+{
+  "key.categories.rush": "宝可梦 Rush",
+  "key.rush.roster": "展开或收起队伍名单",
+  "key.rush.previous_page": "队伍名单上一页",
+  "key.rush.next_page": "队伍名单下一页",
+  "hud.rush.title": "Pokémon Rush · 队伍名单",
+  "hud.rush.roster_hint": "%s 队伍名单",
+  "hud.rush.team": "%1$s 队 · %2$s 人",
+  "hud.rush.empty_team": "暂无队员",
+  "hud.rush.page": "第 %1$s / %2$s 页 · %3$s / %4$s 翻页"
+}

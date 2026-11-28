@@ -15,6 +15,7 @@ import net.fabricmc.fabric.api.event.player.AttackEntityCallback
 import net.fabricmc.fabric.api.event.player.UseBlockCallback
 import net.fabricmc.fabric.api.event.player.UseItemCallback
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
+import net.minecraft.ChatFormatting
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands.argument
 import net.minecraft.commands.Commands.literal
@@ -62,8 +63,10 @@ internal class RushHunt(
     private val openStarter: (ServerPlayer) -> Unit
 ) {
     private val logger = LoggerFactory.getLogger("Pokemon Rush Hunt")
-    private val sidebar = RushSidebar()
+    private val display = RushDisplay()
     private var round: HuntRound? = null
+    private var lastResult: RushArena.Standings? = null
+    private var resultUntil = 0L
     private var originalSpawn: Spawn? = null
     private val pendingCleanup = mutableSetOf<UUID>()
     private val completedCleanup = mutableSetOf<UUID>()
@@ -71,12 +74,14 @@ internal class RushHunt(
     fun registerEvents() {
         ServerLifecycleEvents.SERVER_STARTED.register { server -> loadJournal(server) }
         ServerLifecycleEvents.SERVER_STOPPING.register { server ->
-            sidebar.close(server)
+            display.close(server)
             originalSpawn?.let { server.overworld().setDefaultSpawnPos(it.position, it.angle) }
         }
         ServerLifecycleEvents.SERVER_STOPPED.register {
             round?.bar?.removeAllPlayers()
             round = null
+            lastResult = null
+            resultUntil = 0L
             originalSpawn = null
             pendingCleanup.clear()
             completedCleanup.clear()
@@ -133,6 +138,24 @@ internal class RushHunt(
     }
 
     fun registerCommands(rush: LiteralArgumentBuilder<CommandSourceStack>) {
+        rush.then(literal("info").executes { context ->
+            val source = context.source
+            val info = displaySnapshot(source.server, round)
+            source.sendSuccess({ chatLines(info.summary + info.settings) }, false)
+            1
+        })
+        rush.then(literal("teams").executes { context ->
+            val source = context.source
+            val info = displaySnapshot(source.server, round)
+            val lines = buildList {
+                for ((team, members) in listOf(RushLobby.Team.A to info.teamA, RushLobby.Team.B to info.teamB)) {
+                    add(Component.literal("${team.name} 队 · ${members.size} 人").withStyle(team.color))
+                    addAll(members.ifEmpty { listOf(Component.literal("暂无队员").withStyle(ChatFormatting.GRAY)) })
+                }
+            }
+            source.sendSuccess({ chatLines(lines) }, false)
+            1
+        })
         rush.then(literal("start").requires { it.hasPermission(2) }
             .executes { start(it.source) }
             .then(argument("seconds", IntegerArgumentType.integer(1)).executes {
@@ -200,6 +223,7 @@ internal class RushHunt(
         }
         val game = HuntRound(roster, prep, settings)
         round = game
+        lastResult = null
         game.bar.name = Component.literal("正在寻找主世界出生点")
         onlinePlayers(server, roster.keys).forEach(game.bar::addPlayer)
         return success(source, "已锁定 ${roster.size} 名参赛者，正在寻找主世界出生点。")
@@ -209,7 +233,7 @@ internal class RushHunt(
         flushCompletedCleanup(server)
         val game = round
         if (game == null) {
-            sidebar.update(server, arena.settings(server))
+            updateDisplay(server)
             return
         }
         val players = onlinePlayers(server, game.roster.keys)
@@ -224,6 +248,7 @@ internal class RushHunt(
                 val remaining = game.deadline - System.nanoTime()
                 if (remaining <= 0) {
                     beginTransition(server, game, players)
+                    updateDisplay(server)
                     return
                 }
                 val suppliesSeconds = game.settings.midgameSeconds
@@ -264,14 +289,74 @@ internal class RushHunt(
                     }?.forEach { lobby.sendToLobby(server, it) }
                 }
                 if (game.phase == Phase.ARENA && arena.tick(server, game.prepared)) {
-                    sidebar.update(server, game.settings, game.roster.keys, game.searchStarted, arena.standings())
+                    lastResult = arena.standings()
+                    resultUntil = System.nanoTime() + nanos(8)
                     arena.finish(server)
                     closeRound(game)
                     players.filter { it.isAlive }.forEach { lobby.sendToLobby(server, it) }
                 }
             }
         }
-        if (round === game) sidebar.update(server, game.settings, game.roster.keys, game.searchStarted, arena.standings())
+        updateDisplay(server)
+    }
+
+    private fun updateDisplay(server: MinecraftServer) {
+        val game = round
+        display.update(server, game?.roster?.keys.orEmpty()) { displaySnapshot(server, game) }
+    }
+
+    private fun displaySnapshot(server: MinecraftServer, game: HuntRound?): RushHudPayload {
+        val now = System.nanoTime()
+        val settings = game?.settings ?: arena.settings(server)
+        val standings = arena.standings()
+        val members = lobby.members(server, game?.roster).groupBy { it.team }
+        val teamA = members[RushLobby.Team.A].orEmpty()
+        val teamB = members[RushLobby.Team.B].orEmpty()
+        val format = if (settings.format.battleType.slotsPerActor == 2) "双打" else "单打"
+        fun remaining(deadline: Long): Long = ceil((deadline - now) / 1_000_000_000.0).toLong().coerceAtLeast(0)
+
+        val phase = when (game?.phase) {
+            null -> "等待开局"
+            Phase.COUNTDOWN -> if (game.spawn == null) "寻找出生点" else "开局倒计时 ${RushDisplay.time(remaining(game.deadline))}"
+            Phase.HUNT -> "捕捉剩余 ${RushDisplay.time(remaining(game.deadline))}"
+            Phase.TRANSITION -> if (game.aborting) "正在结束本局" else "前往对战准备区"
+            Phase.ARENA -> standings.nextMatchAt?.let { "开战剩余 ${RushDisplay.time(remaining(it))}" } ?: "擂台赛"
+        }
+        val summary = buildList {
+            add(Component.literal("$phase · $format").withStyle(ChatFormatting.AQUA))
+            if (game == null) {
+                add(Component.literal("预设轮数 ${settings.rounds}").withStyle(ChatFormatting.YELLOW))
+                add(teamValues("${teamA.count { it.online }} 人", "${teamB.count { it.online }} 人"))
+                lastResult?.takeIf { now - resultUntil < 0 }?.let { result ->
+                    add(Component.literal("${result.result ?: "上局结束"} · ${result.scoreA} : ${result.scoreB}").withStyle(ChatFormatting.GOLD))
+                }
+            } else {
+                val elapsed = RushDisplay.time(TimeUnit.NANOSECONDS.toSeconds(now - game.searchStarted))
+                add(Component.literal("用时 $elapsed · 轮打 ${standings.round}/${settings.rounds}").withStyle(ChatFormatting.YELLOW))
+                add(teamValues("${standings.scoreA} 分", "${standings.scoreB} 分"))
+                if (game.phase == Phase.HUNT && remaining(game.protectedUntil) > 0) {
+                    add(Component.literal("交战保护 ${RushDisplay.time(remaining(game.protectedUntil))}").withStyle(ChatFormatting.GREEN))
+                }
+            }
+        }
+        val timing = listOf(
+            Component.literal("捕捉时长 ${RushDisplay.time(settings.huntSeconds.toLong())}"),
+            Component.literal("场前准备 ${settings.beforeSeconds} 秒 · 场间准备 ${settings.betweenSeconds} 秒"),
+            Component.literal("中场物资在剩余 ${RushDisplay.time(settings.midgameSeconds.toLong())} 时发放")
+        )
+        return RushHudPayload(summary, timing, RushDisplay.teamLine(teamA, standings.fighters), RushDisplay.teamLine(teamB, standings.fighters))
+    }
+
+    private fun teamValues(a: String, b: String): Component = Component.empty()
+        .append(Component.literal("A 队 $a").withStyle(RushLobby.Team.A.color))
+        .append("  /  ")
+        .append(Component.literal("B 队 $b").withStyle(RushLobby.Team.B.color))
+
+    private fun chatLines(lines: List<Component>): Component = Component.empty().apply {
+        for ((index, line) in lines.withIndex()) {
+            if (index > 0) append("\n")
+            append(line)
+        }
     }
 
     private fun tickCountdown(server: MinecraftServer, game: HuntRound, players: List<ServerPlayer>) {

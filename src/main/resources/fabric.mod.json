@@ -3,9 +3,11 @@
   "id": "rushmod",
   "version": "${version}",
   "name": "Pokemon Rush",
-  "environment": "server",
+  "environment": "*",
   "entrypoints": {
-    "server": ["rush.RushMod"]
+    "main": ["rush.RushNetwork"],
+    "server": ["rush.RushMod"],
+    "client": ["rush.client.RushClient"]
   },
   "depends": {
     "minecraft": "1.21.1",

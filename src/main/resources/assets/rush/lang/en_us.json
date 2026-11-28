@@ -1,0 +1,11 @@
+{
+  "key.categories.rush": "Pokémon Rush",
+  "key.rush.roster": "Toggle team roster",
+  "key.rush.previous_page": "Previous roster page",
+  "key.rush.next_page": "Next roster page",
+  "hud.rush.title": "Pokémon Rush · Team roster",
+  "hud.rush.roster_hint": "%s Team roster",
+  "hud.rush.team": "Team %1$s · %2$s players",
+  "hud.rush.empty_team": "No players",
+  "hud.rush.page": "Page %1$s / %2$s · %3$s / %4$s to browse"
+}
