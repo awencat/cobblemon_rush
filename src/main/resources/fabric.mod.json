@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "rushmod",
+  "version": "${version}",
+  "name": "Pokemon Rush",
+  "environment": "server",
+  "entrypoints": {
+    "server": ["rush.RushMod"]
+  },
+  "depends": {
+    "minecraft": "1.21.1",
+    "java": "21",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "fabric-language-kotlin": ">=1.14.1+kotlin.2.4.20",
+    "cobblemon": "1.8.4+1.21.1"
+  }
+}
